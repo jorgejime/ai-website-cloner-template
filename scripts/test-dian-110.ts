@@ -73,4 +73,24 @@ show("Caso C: extemporánea con base $0 → sanción mínima 10 UVT", extemp, [7
 assert(c112c.valor === sancionEsperada, `sanción esperada $${sancionEsperada}, obtenida $${c112c.valor}`);
 assert(c113c.valor === sancionEsperada, "saldo a pagar = sanción cuando no hay impuesto");
 
+// CASO D: anticipo 50% segundo año declarando.
+const segundoAnio = calcular110({
+  ...EJEMPLO_PESO_UNO,
+  anioDeclaracion: 2,
+  facturas: [{ id: "FE-002", fecha: "2025-06-01", subtotal: 10_000_000, iva: 0, retencionRenta: 0, esConsumidorFinal: false }],
+});
+const c108d = segundoAnio.casillas.find((c) => c.numero === 108)!;
+show("Caso D: segundo año declarando, ingresos $10M → anticipo 50%", segundoAnio, [99, 108]);
+assert(c108d.valor === 1_750_000, `anticipo segundo año = 50% × $3.5M = $1.750.000, obtenido $${c108d.valor}`);
+
+// CASO E: NaN en entrada no propaga.
+const conNaN = calcular110({
+  ...EJEMPLO_PESO_UNO,
+  costos: Number.NaN,
+  facturas: [{ id: "FE-NaN", fecha: "2025-06-01", subtotal: 1_000_000, iva: 0, retencionRenta: 0, esConsumidorFinal: false }],
+});
+const c84e = conNaN.casillas.find((c) => c.numero === 84)!;
+show("Caso E: costos = NaN → debe tratarse como 0", conNaN, [47, 67, 79, 84]);
+assert(c84e.valor === 350_000, `impuesto debe ser $350.000 si NaN se convierte a 0, obtenido $${c84e.valor}`);
+
 console.log("\n✓ Todos los checks pasaron.");

@@ -40,7 +40,7 @@ export default function Asistente110Page() {
       facturas: [
         ...d.facturas,
         {
-          id: `FE-${Date.now()}`,
+          id: `FE-${crypto.randomUUID()}`,
           fecha: new Date().toISOString().slice(0, 10),
           subtotal: 0,
           iva: 0,
@@ -168,14 +168,17 @@ export default function Asistente110Page() {
                   <option value="cooperativa">Cooperativa (20%)</option>
                 </select>
               </Field>
-              <label className="col-span-2 flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={datos.primeraDeclaracion}
-                  onChange={(e) => set("primeraDeclaracion", e.target.checked)}
-                />
-                Es la primera declaración de renta de esta sociedad (anticipo 25%).
-              </label>
+              <Field label="Año declarando (anticipo art. 807 E.T.)" className="col-span-2">
+                <select
+                  value={datos.anioDeclaracion}
+                  onChange={(e) => set("anioDeclaracion", Number(e.target.value) as 1 | 2 | 3)}
+                  className={inputCls}
+                >
+                  <option value={1}>Primer año (25%)</option>
+                  <option value={2}>Segundo año (50%)</option>
+                  <option value={3}>Tercer año o siguientes (75%)</option>
+                </select>
+              </Field>
               <label className="col-span-2 flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"

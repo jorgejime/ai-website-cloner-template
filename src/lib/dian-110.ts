@@ -35,8 +35,11 @@ export interface Entrada110 {
   /** Código actividad económica CIIU. */
   codigoCIIU: string;
   regimen: RegimenSocietario;
-  /** ¿Declara por primera vez? Afecta el anticipo del año siguiente (25%/50%/75%). */
-  primeraDeclaracion: boolean;
+  /**
+   * Número de año declarando (art. 807 E.T.):
+   * 1 = primer año (anticipo 25%), 2 = segundo año (50%), 3+ = tercer año en adelante (75%).
+   */
+  anioDeclaracion: 1 | 2 | 3;
 
   // Sección patrimonio (saldos a 31 de diciembre).
   efectivo: number;
@@ -119,10 +122,53 @@ const TARIFA_RENTA: Record<RegimenSocietario, number> = {
 
 /** DIAN aproxima todos los valores del Formulario 110 a múltiplos de mil pesos (art. 802 E.T.). */
 function aproximarMiles(valor: number): number {
+  if (!Number.isFinite(valor)) return 0;
   return Math.round(valor / 1000) * 1000;
 }
 
-export function calcular110(entrada: Entrada110): Resultado110 {
+/** Convierte NaN/Infinity a 0 para que un input vacío en la UI no propague basura. */
+const nz = (v: number) => (Number.isFinite(v) ? v : 0);
+
+function normalizar(e: Entrada110): Entrada110 {
+  return {
+    ...e,
+    efectivo: nz(e.efectivo),
+    cuentasPorCobrar: nz(e.cuentasPorCobrar),
+    inventarios: nz(e.inventarios),
+    propiedadPlantaEquipo: nz(e.propiedadPlantaEquipo),
+    otrosActivos: nz(e.otrosActivos),
+    pasivos: nz(e.pasivos),
+    ingresosFinancieros: nz(e.ingresosFinancieros),
+    otrosIngresos: nz(e.otrosIngresos),
+    devolucionesRebajas: nz(e.devolucionesRebajas),
+    ingresosNoConstitutivos: nz(e.ingresosNoConstitutivos),
+    costos: nz(e.costos),
+    gastosAdministracion: nz(e.gastosAdministracion),
+    gastosVentas: nz(e.gastosVentas),
+    gastosFinancieros: nz(e.gastosFinancieros),
+    otrosGastos: nz(e.otrosGastos),
+    compensaciones: nz(e.compensaciones),
+    rentaExenta: nz(e.rentaExenta),
+    rentasGravables: nz(e.rentasGravables),
+    ingresosGananciaOcasional: nz(e.ingresosGananciaOcasional),
+    costosGananciaOcasional: nz(e.costosGananciaOcasional),
+    gananciasOcasionalesNoGravadas: nz(e.gananciasOcasionalesNoGravadas),
+    autorretenciones: nz(e.autorretenciones),
+    otrasRetenciones: nz(e.otrasRetenciones),
+    anticipoAnoAnterior: nz(e.anticipoAnoAnterior),
+    saldoFavorAnoAnterior: nz(e.saldoFavorAnoAnterior),
+    uvtVigente: nz(e.uvtVigente),
+    facturas: e.facturas.map((f) => ({
+      ...f,
+      subtotal: nz(f.subtotal),
+      iva: nz(f.iva),
+      retencionRenta: nz(f.retencionRenta),
+    })),
+  };
+}
+
+export function calcular110(entradaCruda: Entrada110): Resultado110 {
+  const entrada = normalizar(entradaCruda);
   const c: CasillaCalculada[] = [];
   const push = (casilla: CasillaCalculada) => {
     c.push({ ...casilla, valor: aproximarMiles(casilla.valor) });
@@ -286,7 +332,8 @@ export function calcular110(entrada: Entrada110): Resultado110 {
     formula: "83 × 15%",
   });
 
-  const totalImpuestoCargo = totalImpuestoRentasLiquidas + impuestoGananciaOcasional;
+  const impuestoNetoRentaConAdicionado = totalImpuestoRentasLiquidas; // casilla 96 en esta versión simplificada
+  const totalImpuestoCargo = impuestoNetoRentaConAdicionado + impuestoGananciaOcasional;
   push({ numero: 99, nombre: "Total impuesto a cargo", valor: totalImpuestoCargo, formula: "96 + 97 − 98" });
 
   push({ numero: 103, nombre: "Anticipo renta liquidado año gravable anterior", valor: entrada.anticipoAnoAnterior });
@@ -308,18 +355,22 @@ export function calcular110(entrada: Entrada110): Resultado110 {
   const totalRetenciones = entrada.autorretenciones + entrada.otrasRetenciones + retencionesFacturas;
   push({ numero: 107, nombre: "Total retenciones año gravable a declarar", valor: totalRetenciones, formula: "105 + 106" });
 
-  // Anticipo año siguiente: 25%/50%/75% (art. 807 E.T.) según declaraciones presentadas.
-  const factorAnticipo = entrada.primeraDeclaracion ? 0.25 : 0.75;
-  const anticipoBruto = totalImpuestoRentasLiquidas * factorAnticipo - totalRetenciones;
+  // Anticipo año siguiente: 25% / 50% / 75% según años declarando (art. 807 E.T.).
+  // Base = casilla 96 (impuesto neto de renta con adicionado), no la 91.
+  const factorAnticipo = entrada.anioDeclaracion === 1 ? 0.25 : entrada.anioDeclaracion === 2 ? 0.5 : 0.75;
+  const explicacionAnticipo: Record<1 | 2 | 3, string> = {
+    1: "Primer año declarando: 25% del impuesto neto (art. 807 E.T.).",
+    2: "Segundo año declarando: 50% del impuesto neto (art. 807 E.T.).",
+    3: "Tercer año o siguientes: 75% del impuesto neto, menos retenciones (art. 807 E.T.).",
+  };
+  const anticipoBruto = impuestoNetoRentaConAdicionado * factorAnticipo - totalRetenciones;
   const anticipoSiguiente = Math.max(0, anticipoBruto);
   push({
     numero: 108,
     nombre: "Anticipo renta para el año gravable siguiente",
     valor: anticipoSiguiente,
     formula: `(96 × ${factorAnticipo * 100}%) − 107`,
-    explicacion: entrada.primeraDeclaracion
-      ? "Primer año declarando: 25% (art. 807 E.T.)."
-      : "75% del impuesto neto, menos retenciones.",
+    explicacion: explicacionAnticipo[entrada.anioDeclaracion],
   });
 
   // Sanción mínima 10 UVT si la declaración es extemporánea (art. 639 E.T.).
@@ -394,7 +445,7 @@ export const EJEMPLO_PESO_UNO: Entrada110 = {
   razonSocial: "EMPRESA DE PRUEBA SAS",
   codigoCIIU: "6201",
   regimen: "general",
-  primeraDeclaracion: true,
+  anioDeclaracion: 1,
   efectivo: 0,
   cuentasPorCobrar: 0,
   inventarios: 0,
